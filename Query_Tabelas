@@ -1,0 +1,241 @@
+-- =====================================================
+-- Sistema de Gestão de Hotelaria e Reservas (Cenário 10)
+-- Script gerado a partir do DER_Hotelaria_alinhado.drawio
+-- MySQL 8+ / 9
+-- =====================================================
+
+DROP DATABASE IF EXISTS hotelaria;
+CREATE DATABASE hotelaria CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+USE hotelaria;
+
+-- -----------------------------------------------------
+-- Tabelas de apoio (sem dependências)
+-- -----------------------------------------------------
+CREATE TABLE comodidade (
+    id_comodidade INT AUTO_INCREMENT PRIMARY KEY,
+    nome          VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE categoria_quarto (
+    id_categoria      INT AUTO_INCREMENT PRIMARY KEY,
+    nome              VARCHAR(100)  NOT NULL UNIQUE,
+    metragem          DECIMAL(6,2)  NOT NULL,
+    qtd_camas         INT           NOT NULL,
+    capacidade_max    INT           NOT NULL,
+    preco_base_diaria DECIMAL(10,2) NOT NULL,
+    CONSTRAINT ck_catq_metragem  CHECK (metragem > 0),
+    CONSTRAINT ck_catq_camas     CHECK (qtd_camas > 0),
+    CONSTRAINT ck_catq_cap       CHECK (capacidade_max > 0),
+    CONSTRAINT ck_catq_preco     CHECK (preco_base_diaria >= 0)
+);
+
+CREATE TABLE status_reserva (
+    id_status INT AUTO_INCREMENT PRIMARY KEY,
+    descricao VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE forma_pagamento (
+    id_forma_pagamento INT AUTO_INCREMENT PRIMARY KEY,
+    descricao          VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE solicitacao_especial (
+    id_solicitacao INT AUTO_INCREMENT PRIMARY KEY,
+    descricao      VARCHAR(150) NOT NULL UNIQUE
+);
+
+CREATE TABLE tipo_cobranca (
+    id_tipo_cobranca INT AUTO_INCREMENT PRIMARY KEY,
+    descricao        VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE categoria_servico (
+    id_cat_servico INT AUTO_INCREMENT PRIMARY KEY,
+    nome           VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE funcao (
+    id_funcao INT AUTO_INCREMENT PRIMARY KEY,
+    nome      VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE equipe_manutencao (
+    id_equipe INT AUTO_INCREMENT PRIMARY KEY,
+    nome      VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE tipo_manutencao (
+    id_tipo_manutencao INT AUTO_INCREMENT PRIMARY KEY,
+    descricao          VARCHAR(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE hospede (
+    id_hospede      INT AUTO_INCREMENT PRIMARY KEY,
+    nome            VARCHAR(150) NOT NULL,
+    tipo_documento  VARCHAR(30)  NOT NULL,
+    documento       VARCHAR(30)  NOT NULL,
+    nacionalidade   VARCHAR(60)  NOT NULL,
+    data_nascimento DATE         NOT NULL,
+    email           VARCHAR(150),
+    telefone        VARCHAR(20),
+    CONSTRAINT uq_hospede_documento UNIQUE (tipo_documento, documento)
+);
+
+-- -----------------------------------------------------
+-- Quartos e comodidades
+-- -----------------------------------------------------
+CREATE TABLE categoria_comodidade (
+    id_categoria  INT NOT NULL,
+    id_comodidade INT NOT NULL,
+    PRIMARY KEY (id_categoria, id_comodidade),
+    CONSTRAINT fk_catcom_categoria  FOREIGN KEY (id_categoria)
+        REFERENCES categoria_quarto (id_categoria),
+    CONSTRAINT fk_catcom_comodidade FOREIGN KEY (id_comodidade)
+        REFERENCES comodidade (id_comodidade)
+);
+
+CREATE TABLE quarto (
+    id_quarto    INT AUTO_INCREMENT PRIMARY KEY,
+    id_categoria INT         NOT NULL,
+    numero       VARCHAR(10) NOT NULL UNIQUE,
+    andar        INT         NOT NULL,
+    CONSTRAINT fk_quarto_categoria FOREIGN KEY (id_categoria)
+        REFERENCES categoria_quarto (id_categoria)
+);
+
+-- -----------------------------------------------------
+-- Funcionários
+-- (id_equipe é opcional: nem todo funcionário integra
+--  uma equipe de manutenção)
+-- -----------------------------------------------------
+CREATE TABLE funcionario (
+    id_funcionario INT AUTO_INCREMENT PRIMARY KEY,
+    id_funcao      INT          NOT NULL,
+    id_equipe      INT          NULL,
+    nome           VARCHAR(150) NOT NULL,
+    cpf            CHAR(11)     NOT NULL UNIQUE,
+    data_admissao  DATE         NOT NULL,
+    CONSTRAINT fk_func_funcao FOREIGN KEY (id_funcao)
+        REFERENCES funcao (id_funcao),
+    CONSTRAINT fk_func_equipe FOREIGN KEY (id_equipe)
+        REFERENCES equipe_manutencao (id_equipe)
+);
+
+CREATE TABLE escala_trabalho (
+    id_escala      INT AUTO_INCREMENT PRIMARY KEY,
+    id_funcionario INT  NOT NULL,
+    data_escala    DATE NOT NULL,
+    hora_inicio    TIME NOT NULL,
+    hora_fim       TIME NOT NULL,
+    CONSTRAINT fk_escala_func FOREIGN KEY (id_funcionario)
+        REFERENCES funcionario (id_funcionario)
+);
+
+-- -----------------------------------------------------
+-- Reservas
+-- (id_funcionario é opcional: reserva pode não ter
+--  atendente, ex.: feita pelo site)
+-- -----------------------------------------------------
+CREATE TABLE reserva (
+    id_reserva         INT AUTO_INCREMENT PRIMARY KEY,
+    id_hospede         INT           NOT NULL,
+    id_status          INT           NOT NULL,
+    id_forma_pagamento INT           NOT NULL,
+    id_funcionario     INT           NULL,
+    data_checkin       DATE          NOT NULL,
+    data_checkout      DATE          NOT NULL,
+    qtd_hospedes       INT           NOT NULL,
+    valor_total        DECIMAL(10,2) NOT NULL DEFAULT 0,
+    CONSTRAINT fk_reserva_hospede FOREIGN KEY (id_hospede)
+        REFERENCES hospede (id_hospede),
+    CONSTRAINT fk_reserva_status  FOREIGN KEY (id_status)
+        REFERENCES status_reserva (id_status),
+    CONSTRAINT fk_reserva_forma   FOREIGN KEY (id_forma_pagamento)
+        REFERENCES forma_pagamento (id_forma_pagamento),
+    CONSTRAINT fk_reserva_func    FOREIGN KEY (id_funcionario)
+        REFERENCES funcionario (id_funcionario),
+    CONSTRAINT ck_reserva_datas   CHECK (data_checkout > data_checkin),
+    CONSTRAINT ck_reserva_qtd     CHECK (qtd_hospedes > 0),
+    CONSTRAINT ck_reserva_valor   CHECK (valor_total >= 0)
+);
+
+CREATE TABLE reserva_quarto (
+    id_reserva   INT           NOT NULL,
+    id_quarto    INT           NOT NULL,
+    valor_diaria DECIMAL(10,2) NOT NULL,
+    PRIMARY KEY (id_reserva, id_quarto),
+    CONSTRAINT fk_resq_reserva FOREIGN KEY (id_reserva)
+        REFERENCES reserva (id_reserva),
+    CONSTRAINT fk_resq_quarto  FOREIGN KEY (id_quarto)
+        REFERENCES quarto (id_quarto),
+    CONSTRAINT ck_resq_valor   CHECK (valor_diaria >= 0)
+);
+
+CREATE TABLE reserva_solicitacao (
+    id_reserva     INT NOT NULL,
+    id_solicitacao INT NOT NULL,
+    observacao     VARCHAR(255),
+    PRIMARY KEY (id_reserva, id_solicitacao),
+    CONSTRAINT fk_ressol_reserva     FOREIGN KEY (id_reserva)
+        REFERENCES reserva (id_reserva),
+    CONSTRAINT fk_ressol_solicitacao FOREIGN KEY (id_solicitacao)
+        REFERENCES solicitacao_especial (id_solicitacao)
+);
+
+-- -----------------------------------------------------
+-- Serviços e consumo
+-- -----------------------------------------------------
+CREATE TABLE servico (
+    id_servico     INT AUTO_INCREMENT PRIMARY KEY,
+    id_cat_servico INT           NOT NULL,
+    nome           VARCHAR(100)  NOT NULL,
+    preco_padrao   DECIMAL(10,2) NOT NULL,
+    CONSTRAINT fk_servico_cat FOREIGN KEY (id_cat_servico)
+        REFERENCES categoria_servico (id_cat_servico),
+    CONSTRAINT ck_servico_preco CHECK (preco_padrao >= 0)
+);
+
+CREATE TABLE consumo_servico (
+    id_consumo       INT AUTO_INCREMENT PRIMARY KEY,
+    id_reserva       INT           NOT NULL,
+    id_servico       INT           NOT NULL,
+    id_funcionario   INT           NOT NULL,
+    id_tipo_cobranca INT           NOT NULL,
+    data_hora        DATETIME      NOT NULL,
+    quantidade       INT           NOT NULL,
+    valor_unitario   DECIMAL(10,2) NOT NULL,
+    CONSTRAINT fk_cons_reserva  FOREIGN KEY (id_reserva)
+        REFERENCES reserva (id_reserva),
+    CONSTRAINT fk_cons_servico  FOREIGN KEY (id_servico)
+        REFERENCES servico (id_servico),
+    CONSTRAINT fk_cons_func     FOREIGN KEY (id_funcionario)
+        REFERENCES funcionario (id_funcionario),
+    CONSTRAINT fk_cons_cobranca FOREIGN KEY (id_tipo_cobranca)
+        REFERENCES tipo_cobranca (id_tipo_cobranca),
+    CONSTRAINT ck_cons_qtd      CHECK (quantidade > 0),
+    CONSTRAINT ck_cons_valor    CHECK (valor_unitario >= 0)
+);
+
+-- -----------------------------------------------------
+-- Manutenção de quartos
+-- (data_liberacao_real fica NULL até o quarto ser liberado)
+-- -----------------------------------------------------
+CREATE TABLE manutencao_quarto (
+    id_manutencao       INT AUTO_INCREMENT PRIMARY KEY,
+    id_quarto           INT           NOT NULL,
+    id_tipo_manutencao  INT           NOT NULL,
+    id_equipe           INT           NOT NULL,
+    data_inicio         DATE          NOT NULL,
+    data_prev_liberacao DATE          NOT NULL,
+    data_liberacao_real DATE          NULL,
+    custo               DECIMAL(10,2) NOT NULL DEFAULT 0,
+    descricao           VARCHAR(255),
+    CONSTRAINT fk_manut_quarto FOREIGN KEY (id_quarto)
+        REFERENCES quarto (id_quarto),
+    CONSTRAINT fk_manut_tipo   FOREIGN KEY (id_tipo_manutencao)
+        REFERENCES tipo_manutencao (id_tipo_manutencao),
+    CONSTRAINT fk_manut_equipe FOREIGN KEY (id_equipe)
+        REFERENCES equipe_manutencao (id_equipe),
+    CONSTRAINT ck_manut_prev   CHECK (data_prev_liberacao >= data_inicio),
+    CONSTRAINT ck_manut_custo  CHECK (custo >= 0)
+);
